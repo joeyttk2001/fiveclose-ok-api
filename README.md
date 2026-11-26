@@ -254,9 +254,11 @@ Send **fall** only for a fall your device detected or the person reported. If th
 FiveClose's own iPhone app already reads falls an Apple Watch records in Apple Health (with the person's permission),
 so for Apple Watch wearers you don't need to send falls yourself.
 
-On Android, Health Connect has no fall data, so the FiveClose Android app can't see falls. Falls detected by Wear OS
-watches (Pixel Watch, Galaxy Watch) are only available to an app running on the watch itself. If you make such an app,
-or any other fall-detection device, use `POST /api/v1/fall`.
+On Android, Health Connect has no fall data. Falls detected by Wear OS watches (Pixel Watch, Galaxy Watch) come from
+FiveClose's own Wear OS watch app instead (coming to Google Play), paired with the FiveClose Android app, so for those
+wearers you don't need to send falls either.
+
+For any other fall-detection device (a pendant, another brand of watch, a home sensor), use `POST /api/v1/fall`.
 
 ## Security and privacy
 
