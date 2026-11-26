@@ -29,6 +29,20 @@ def send_ok(key: str, base: str = BASE) -> str:
         return "later"
 
 
+def send_fall(key: str, tz: str = "", base: str = BASE) -> str:
+    """Reports a fall now (needs the "falls" permission). Returns 'sent', 'removed', 'not-allowed' or 'later'."""
+    body = json.dumps({"tz": tz} if tz else {}).encode()
+    req = urllib.request.Request(f"{base}/api/v1/fall", data=body, method="POST",
+                                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=15):
+            return "sent"
+    except urllib.error.HTTPError as e:
+        return {401: "removed", 403: "not-allowed"}.get(e.code, "later")
+    except OSError:
+        return "later"
+
+
 def check_key(key: str, base: str = BASE) -> dict:
     """{'valid': True, 'name': ...} while the key is connected, else {'valid': False}."""
     req = urllib.request.Request(f"{base}/api/v1/key", headers={"Authorization": f"Bearer {key}"})

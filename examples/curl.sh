@@ -11,3 +11,9 @@ echo
 
 # The signal.
 curl -sS -X POST "$BASE/api/v1/ok" -H "Authorization: Bearer $FIVECLOSE_KEY" -w '\nHTTP %{http_code}\n'
+
+# A fall (the key needs "Report a fall" ticked). Uncomment to try: it alerts the person, then their circle.
+# curl -sS -X POST "$BASE/api/v1/fall" -H "Authorization: Bearer $FIVECLOSE_KEY" -H "Content-Type: application/json" -d '{"tz":"Asia/Singapore"}'
+
+# Status (the key needs "See whether your circle has been asked to check on you").
+# curl -sS "$BASE/api/v1/status" -H "Authorization: Bearer $FIVECLOSE_KEY"

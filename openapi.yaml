@@ -1,13 +1,12 @@
 openapi: 3.1.0
 info:
-  title: FiveClose I'm OK API
-  version: 1.0.0
-  summary: Tell FiveClose that a person is OK, on their behalf.
+  title: FiveClose Partner API
+  version: 1.1.0
+  summary: Say a person is OK, report a fall, set back-by and trip times, read check-on status, on their behalf.
   description: |
-    A person makes a key in FiveClose (You → Safety → More safety settings → Connected devices and services) and gives
-    it to your service. Your server calls POST /api/v1/ok with that key whenever there is a real sign the person is
-    fine. It counts exactly like the person pressing "I'm OK": their circle's timers restart. A key can do nothing else.
-    See README.md for when to send a signal and how to store keys.
+    A person makes a key in FiveClose (You → Safety → More safety settings → Connected devices and services), ticks
+    what it may do, and gives it to your service. Every key may say "I'm OK"; falls, plans and status need the
+    matching permission (scope). See README.md for when to send a signal, what the circle receives and how to store keys.
   contact:
     email: info@nightingaley.com
   license:
@@ -26,7 +25,7 @@ paths:
     post:
       operationId: sendOk
       summary: The person is OK, now.
-      description: No request body is needed; any body is ignored. At most 60 calls per key per hour.
+      description: No body needed. Every key may call this.
       responses:
         '200':
           description: Recorded.
@@ -37,17 +36,165 @@ paths:
                 required: [ok, at]
                 properties:
                   ok: { type: boolean, const: true }
-                  at: { type: string, format: date-time, description: When FiveClose recorded it. }
-              example: { ok: true, at: '2026-11-26T09:15:02.481Z' }
+                  at: { type: string, format: date-time }
+              example: { ok: true, at: '2026-11-27T09:15:02.481Z' }
         '401': { $ref: '#/components/responses/InvalidKey' }
-        '405': { $ref: '#/components/responses/Method' }
         '429': { $ref: '#/components/responses/RateLimited' }
-        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/fall:
+    post:
+      operationId: reportFall
+      summary: Your device noticed a fall (scope falls).
+      description: The person is asked at once; if they don't say they're OK within 10 minutes, their close circle is alerted by notification, email and WhatsApp, and a check-on opens.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                at: { $ref: '#/components/schemas/Time', description: When it happened, within the last 24 hours. Default now. }
+                tz: { type: string, description: 'IANA time zone, e.g. Asia/Singapore.', example: Asia/Singapore }
+      responses:
+        '200':
+          description: Received.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [received, alerting]
+                properties:
+                  received: { type: boolean, const: true }
+                  alerting: { type: boolean, description: false when a fall is already waiting, or the person said they were OK after `at`. }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/InvalidKey' }
+        '403': { $ref: '#/components/responses/NotAllowed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/back-by:
+    post:
+      operationId: setBackBy
+      summary: Set or clear a "back by" time (scope plans).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [until]
+                  properties:
+                    until: { $ref: '#/components/schemas/Time', description: Between 1 minute and 24 hours from now. }
+                - type: object
+                  required: [off]
+                  properties:
+                    off: { type: boolean, const: true, description: '"I''m back"; also counts as I''m OK.' }
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [backBy]
+                properties:
+                  backBy: { type: [string, 'null'], format: date-time }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/InvalidKey' }
+        '403': { $ref: '#/components/responses/NotAllowed' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/away:
+    post:
+      operationId: setAway
+      summary: Start or end trip mode (scope plans).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [until]
+                  properties:
+                    until: { $ref: '#/components/schemas/Time', description: Within the next two months. }
+                    note: { type: string, maxLength: 60, example: Tokyo }
+                - type: object
+                  required: [off]
+                  properties:
+                    off: { type: boolean, const: true }
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [away]
+                properties:
+                  away:
+                    oneOf:
+                      - type: 'null'
+                      - type: object
+                        properties:
+                          until: { type: string, format: date-time }
+                          note: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/InvalidKey' }
+        '403': { $ref: '#/components/responses/NotAllowed' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/status:
+    get:
+      operationId: getStatus
+      summary: Last sign of life and whether the circle has been asked to check on them (scope status).
+      responses:
+        '200':
+          description: Status. No names, places or circle members.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [lastSignAt, checkOn, fall, backBy, away, today]
+                properties:
+                  lastSignAt: { type: [string, 'null'], format: date-time }
+                  checkOn:
+                    oneOf:
+                      - type: 'null'
+                      - type: object
+                        properties:
+                          open: { type: boolean, const: true }
+                          since: { type: string, format: date-time }
+                          reason: { type: string, enum: [timer, watch, out, up, fall, quiet, meal] }
+                          taken: { type: boolean }
+                  fall:
+                    oneOf:
+                      - type: 'null'
+                      - type: object
+                        properties:
+                          at: { type: string, format: date-time }
+                          circleToldAt: { type: [string, 'null'], format: date-time }
+                  backBy: { type: [string, 'null'], format: date-time }
+                  away:
+                    oneOf:
+                      - type: 'null'
+                      - type: object
+                        properties:
+                          until: { type: string, format: date-time }
+                  today:
+                    type: object
+                    description: Today against the person's usual day (README, Quiet days).
+                    properties:
+                      level: { type: string, enum: [learning, normal, low, quiet, very_quiet] }
+                      signs: { type: integer }
+                      usualSigns: { type: integer }
+                      shareBy: { type: number, minimum: 0, maximum: 1 }
+        '401': { $ref: '#/components/responses/InvalidKey' }
+        '403': { $ref: '#/components/responses/NotAllowed' }
+        default: { $ref: '#/components/responses/Error' }
   /api/v1/key:
     get:
       operationId: checkKey
-      summary: Is this key still connected?
-      description: Does not count as an I'm OK.
+      summary: Is this key still connected, and what may it do?
       responses:
         '200':
           description: The key works.
@@ -55,14 +202,14 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [valid, name]
+                required: [valid, name, scopes]
                 properties:
                   valid: { type: boolean, const: true }
-                  name: { type: string, description: The label the person gave the key. }
-              example: { valid: true, name: Acme watch }
+                  name: { type: string }
+                  scopes: { type: array, items: { type: string, enum: [ok, falls, plans, status] } }
+              example: { valid: true, name: Acme pendant, scopes: [ok, falls] }
         '401': { $ref: '#/components/responses/InvalidKey' }
-        '405': { $ref: '#/components/responses/Method' }
-        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     bearer:
@@ -73,8 +220,12 @@ components:
       type: apiKey
       in: header
       name: X-FiveClose-Key
-      description: The same key, for platforms that can't set Authorization.
   schemas:
+    Time:
+      description: ISO 8601 string or milliseconds since 1970.
+      oneOf:
+        - { type: string, format: date-time }
+        - { type: integer }
     Error:
       type: object
       required: [error, code]
@@ -82,30 +233,28 @@ components:
         error: { type: string, description: A sentence for people. May change. }
         code:
           type: string
-          enum: [invalid_key, method, rate_limited, unavailable, bad_request]
+          enum: [invalid_key, not_allowed, method, rate_limited, unavailable, no_circle, bad_request]
           description: Stable; branch on this.
   responses:
-    InvalidKey:
-      description: Missing, mistyped or removed key. Stop using it; do not retry.
-      headers:
-        WWW-Authenticate: { schema: { type: string } }
+    Error:
+      description: See `code`.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
-    Method:
-      description: Wrong HTTP method.
+    InvalidKey:
+      description: Missing, mistyped or removed key. Stop using it; do not retry.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotAllowed:
+      description: The key doesn't have this permission.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     RateLimited:
-      description: Over 60 signals in an hour for this key.
+      description: Over 60 calls in an hour for this key.
       headers:
-        Retry-After: { schema: { type: integer }, description: Seconds to wait. }
-      content:
-        application/json:
-          schema: { $ref: '#/components/schemas/Error' }
-    Unavailable:
-      description: Try again later with backoff.
+        Retry-After: { schema: { type: integer } }
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }

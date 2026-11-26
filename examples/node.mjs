@@ -21,6 +21,29 @@ export async function sendOk(key, { base = BASE, signal } = {}) {
   return 'later' // 429 (see Retry-After), 5xx
 }
 
+/**
+ * Reports a fall (the key needs the "falls" permission). Retries quickly: the circle can only be told once FiveClose
+ * has it. Returns 'sent', 'removed', 'not-allowed' or 'later'.
+ */
+export async function sendFall(key, { at = new Date(), tz, base = BASE, tries = 6 } = {}) {
+  for (let i = 0; i < tries; i++) {
+    let res = null
+    try {
+      res = await fetch(`${base}/api/v1/fall`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ at: at.toISOString(), ...(tz ? { tz } : {}) }),
+      })
+    } catch {}
+    if (res?.ok) return 'sent'
+    if (res?.status === 401) return 'removed'
+    if (res?.status === 403) return 'not-allowed'
+    if (res && res.status < 500 && res.status !== 429) return 'later'
+    await new Promise((r) => setTimeout(r, 30_000))
+  }
+  return 'later'
+}
+
 /** True when the key is still connected; use it when the person pastes a key. */
 export async function checkKey(key, { base = BASE } = {}) {
   const res = await fetch(`${base}/api/v1/key`, { headers: { Authorization: `Bearer ${key}` } })
