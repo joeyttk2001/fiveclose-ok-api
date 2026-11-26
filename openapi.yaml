@@ -1,0 +1,111 @@
+openapi: 3.1.0
+info:
+  title: FiveClose I'm OK API
+  version: 1.0.0
+  summary: Tell FiveClose that a person is OK, on their behalf.
+  description: |
+    A person makes a key in FiveClose (You → Safety → More safety settings → Connected devices and services) and gives
+    it to your service. Your server calls POST /api/v1/ok with that key whenever there is a real sign the person is
+    fine. It counts exactly like the person pressing "I'm OK": their circle's timers restart. A key can do nothing else.
+    See README.md for when to send a signal and how to store keys.
+  contact:
+    email: info@nightingaley.com
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: https://fiveclose.com
+    description: Live
+  - url: https://fiveclose-staging.web.app
+    description: Staging (keys made on staging work only there)
+security:
+  - bearer: []
+  - header: []
+paths:
+  /api/v1/ok:
+    post:
+      operationId: sendOk
+      summary: The person is OK, now.
+      description: No request body is needed; any body is ignored. At most 60 calls per key per hour.
+      responses:
+        '200':
+          description: Recorded.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, at]
+                properties:
+                  ok: { type: boolean, const: true }
+                  at: { type: string, format: date-time, description: When FiveClose recorded it. }
+              example: { ok: true, at: '2026-11-26T09:15:02.481Z' }
+        '401': { $ref: '#/components/responses/InvalidKey' }
+        '405': { $ref: '#/components/responses/Method' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /api/v1/key:
+    get:
+      operationId: checkKey
+      summary: Is this key still connected?
+      description: Does not count as an I'm OK.
+      responses:
+        '200':
+          description: The key works.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [valid, name]
+                properties:
+                  valid: { type: boolean, const: true }
+                  name: { type: string, description: The label the person gave the key. }
+              example: { valid: true, name: Acme watch }
+        '401': { $ref: '#/components/responses/InvalidKey' }
+        '405': { $ref: '#/components/responses/Method' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: 'The person''s key, starting with fco_.'
+    header:
+      type: apiKey
+      in: header
+      name: X-FiveClose-Key
+      description: The same key, for platforms that can't set Authorization.
+  schemas:
+    Error:
+      type: object
+      required: [error, code]
+      properties:
+        error: { type: string, description: A sentence for people. May change. }
+        code:
+          type: string
+          enum: [invalid_key, method, rate_limited, unavailable, bad_request]
+          description: Stable; branch on this.
+  responses:
+    InvalidKey:
+      description: Missing, mistyped or removed key. Stop using it; do not retry.
+      headers:
+        WWW-Authenticate: { schema: { type: string } }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Method:
+      description: Wrong HTTP method.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: Over 60 signals in an hour for this key.
+      headers:
+        Retry-After: { schema: { type: integer }, description: Seconds to wait. }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unavailable:
+      description: Try again later with backoff.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
